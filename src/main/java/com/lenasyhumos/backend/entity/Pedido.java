@@ -58,6 +58,9 @@ public class Pedido {
 
     @Column(nullable = false, length = 30)
     private String estado = "PENDIENTE";
+    
+    @Column(name = "stock_descontado", nullable = false)
+    private boolean stockDescontado = false;
 
     @Column(length = 500)
     private String observaciones;
@@ -136,6 +139,14 @@ public class Pedido {
 
     public String getEstado() { return estado; }
     public void setEstado(String estado) { this.estado = estado; }
+    
+    public boolean isStockDescontado() {
+        return stockDescontado;
+    }
+
+    public void setStockDescontado(boolean stockDescontado) {
+        this.stockDescontado = stockDescontado;
+    }
 
     public String getObservaciones() { return observaciones; }
     public void setObservaciones(String observaciones) {

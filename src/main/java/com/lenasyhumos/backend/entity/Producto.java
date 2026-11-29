@@ -2,7 +2,7 @@
 package com.lenasyhumos.backend.entity;
 
 import java.math.BigDecimal;
-
+import jakarta.validation.constraints.Min;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -47,7 +47,12 @@ public class Producto {
 
     @Column(nullable = false)
     private boolean disponible = true;
-
+    
+    @NotNull(message = "El stock es obligatorio")
+    @Min(value = 0, message = "El stock no puede ser negativo")
+    @Column(nullable = false, columnDefinition = "INT DEFAULT 0")
+    private Integer stock = 0;
+    
     public Producto() {
     }
 
@@ -105,5 +110,12 @@ public class Producto {
 
     public void setDisponible(boolean disponible) {
         this.disponible = disponible;
+    }
+    public Integer getStock() {
+        return stock;
+    }
+
+    public void setStock(Integer stock) {
+        this.stock = stock;
     }
 }

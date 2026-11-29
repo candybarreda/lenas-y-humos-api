@@ -44,9 +44,9 @@ public class ProductoService {
         producto.setImagenUrl(datos.getImagenUrl());
         producto.setCategoria(datos.getCategoria());
         producto.setDisponible(datos.isDisponible());
+        producto.setStock(datos.getStock());
 
-        return productoRepository.save(producto);
-    }
+        return productoRepository.save(producto);    }
 
     public void eliminar(Long id) {
         Producto producto = obtenerPorId(id);

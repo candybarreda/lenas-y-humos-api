@@ -6,10 +6,11 @@ import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
+import java.util.List;
 import com.lenasyhumos.backend.entity.Pago;
 import com.lenasyhumos.backend.service.PagoService;
-
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 @RestController
 @RequestMapping("/api/pagos")
 @CrossOrigin(origins = "*")
@@ -42,11 +43,23 @@ public class PagoController {
     public ResponseEntity<?> verificarPago(
             @PathVariable Long pagoId,
             @RequestBody VerificarPagoRequest request) {
+
         try {
+            Authentication authentication =
+                    SecurityContextHolder.getContext().getAuthentication();
+
+            Object details = authentication.getDetails();
+
+            if (!(details instanceof Long administradorId)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("error", "No se pudo identificar al administrador"));
+            }
+
             Pago pago = pagoService.verificarPago(
                     pagoId,
-                    request.getAdministradorId(),
-                    request.getObservacion());
+                    administradorId,
+                    request.getObservacion()
+            );
 
             return ResponseEntity.ok(pago);
 
@@ -55,7 +68,41 @@ public class PagoController {
                     .body(Map.of("error", e.getMessage()));
         }
     }
+    @PostMapping("/{pagoId}/rechazar")
+    public ResponseEntity<?> rechazarPago(
+            @PathVariable Long pagoId,
+            @RequestBody VerificarPagoRequest request) {
 
+        try {
+            Authentication authentication =
+                    SecurityContextHolder.getContext().getAuthentication();
+
+            Object details = authentication.getDetails();
+
+            if (!(details instanceof Long administradorId)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of(
+                                "error",
+                                "No se pudo identificar al administrador"));
+            }
+
+            Pago pago = pagoService.rechazarPago(
+                    pagoId,
+                    administradorId,
+                    request.getObservacion()
+            );
+
+            return ResponseEntity.ok(pago);
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", e.getMessage()));
+        }
+    }
+    @GetMapping
+    public ResponseEntity<?> listarPagos() {
+        return ResponseEntity.ok(pagoService.listarPagosAdmin());
+    }
     @GetMapping("/{pagoId}")
     public ResponseEntity<?> obtenerPago(@PathVariable Long pagoId) {
         try {
@@ -90,19 +137,17 @@ public class PagoController {
     }
 
     public static class VerificarPagoRequest {
-        private Long administradorId;
-        private String observacion;
 
-        public VerificarPagoRequest() {}
+    private String observacion;
 
-        public Long getAdministradorId() { return administradorId; }
-        public void setAdministradorId(Long administradorId) {
-            this.administradorId = administradorId;
-        }
+    public VerificarPagoRequest() {}
 
-        public String getObservacion() { return observacion; }
-        public void setObservacion(String observacion) {
-            this.observacion = observacion;
-        }
+    public String getObservacion() {
+        return observacion;
     }
+
+    public void setObservacion(String observacion) {
+        this.observacion = observacion;
+    }
+}
 }

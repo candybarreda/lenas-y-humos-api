@@ -3,10 +3,10 @@ package com.lenasyhumos.backend.service;
 
 import java.math.BigDecimal;
 import java.util.UUID;
-
+import com.lenasyhumos.backend.repository.UsuarioRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
+import com.lenasyhumos.backend.dto.PedidoConfirmacionResponse;
 import com.lenasyhumos.backend.dto.CrearPedidoRequest;
 import com.lenasyhumos.backend.dto.CrearPedidoRequest.ItemPedidoRequest;
 import com.lenasyhumos.backend.entity.DetallePedido;
@@ -17,28 +17,42 @@ import com.lenasyhumos.backend.repository.DetallePedidoRepository;
 import com.lenasyhumos.backend.repository.PedidoRepository;
 import com.lenasyhumos.backend.repository.ProductoRepository;
 import com.lenasyhumos.backend.repository.ZonaDeliveryRepository;
+import java.util.List;
+import java.util.ArrayList;
+import com.lenasyhumos.backend.dto.PedidoAdminResponse;
+import com.lenasyhumos.backend.repository.PagoRepository;
+import com.lenasyhumos.backend.usuario.Usuario;
+
 
 @Service
 public class PedidoService {
-
+	private final UsuarioRepository usuarioRepository;
     private final PedidoRepository pedidoRepository;
     private final DetallePedidoRepository detallePedidoRepository;
     private final ProductoRepository productoRepository;
     private final ZonaDeliveryRepository zonaDeliveryRepository;
-
+    private final PagoRepository pagoRepository;
+    
     public PedidoService(
             PedidoRepository pedidoRepository,
             DetallePedidoRepository detallePedidoRepository,
             ProductoRepository productoRepository,
-            ZonaDeliveryRepository zonaDeliveryRepository) {
+            ZonaDeliveryRepository zonaDeliveryRepository,
+            PagoRepository pagoRepository,
+            UsuarioRepository usuarioRepository) {
+    		
         this.pedidoRepository = pedidoRepository;
         this.detallePedidoRepository = detallePedidoRepository;
         this.productoRepository = productoRepository;
         this.zonaDeliveryRepository = zonaDeliveryRepository;
+        this.usuarioRepository = usuarioRepository;
+        this.pagoRepository = pagoRepository;
     }
 
     @Transactional
-    public Pedido crearPedido(CrearPedidoRequest request) {
+    public PedidoConfirmacionResponse crearPedido(
+            CrearPedidoRequest request,
+            String emailCliente) {
 
         if (request == null) {
             throw new IllegalArgumentException(
@@ -66,7 +80,16 @@ public class PedidoService {
                 pedidoRepository.findByClaveIdempotencia(clave);
 
         if (pedidoExistente.isPresent()) {
-            return pedidoExistente.get();
+            Pedido existente = pedidoExistente.get();
+
+            var detalles = detallePedidoRepository.findByPedidoId(
+                existente.getId()
+            );
+
+            return new PedidoConfirmacionResponse(
+                existente,
+                detalles
+            );
         }
 
         String tipoEntrega = request.getTipoEntrega();
@@ -112,8 +135,22 @@ public class PedidoService {
         }
 
         BigDecimal subtotal = BigDecimal.ZERO;
-
         Pedido pedido = new Pedido();
+
+        // Asociar el pedido con el cliente si inició sesión.
+        if (emailCliente != null && !emailCliente.isBlank()) {
+
+            var usuario = usuarioRepository.findByEmail(emailCliente)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "No se encontró la cuenta del cliente."));
+
+            if (!Boolean.TRUE.equals(usuario.getActivo())) {
+                throw new IllegalArgumentException(
+                        "La cuenta del cliente está desactivada.");
+            }
+
+            pedido.setUsuarioId(usuario.getId());
+        }
 
         pedido.setNumeroPedido(
                 "LH-" + UUID.randomUUID().toString()
@@ -206,8 +243,141 @@ public class PedidoService {
             detallePedidoRepository.save(detalle);
         }
 
-        return pedidoGuardado;
+        var detalles = detallePedidoRepository.findByPedidoId(
+        	    pedidoGuardado.getId()
+        	);
+
+        	return new PedidoConfirmacionResponse(
+        	    pedidoGuardado,
+        	    detalles
+        	);
+        
     }
+ // Listar todos los pedidos del más reciente al más antiguo.
+    public List<Pedido> listarPedidos() {
+        return pedidoRepository.findAllByOrderByCreadoEnDesc();
+    }
+ // Listar pedidos de un cliente específico.
+    public List<PedidoConfirmacionResponse> listarPedidosCliente(Long usuarioId) {
+
+        List<Pedido> pedidos =
+                pedidoRepository.findByUsuarioIdOrderByCreadoEnDesc(usuarioId);
+
+        List<PedidoConfirmacionResponse> respuesta = new ArrayList<>();
+
+        for (Pedido pedido : pedidos) {
+
+            var detalles = detallePedidoRepository.findByPedidoId(
+                    pedido.getId()
+            );
+
+            respuesta.add(
+                    new PedidoConfirmacionResponse(
+                            pedido,
+                            detalles
+                    )
+            );
+        }
+
+        return respuesta;
+    }
+ // Listar pedidos de un cliente mediante su correo.
+    public List<PedidoConfirmacionResponse> listarPedidosClientePorEmail(String emailCliente) {
+
+        if (emailCliente == null || emailCliente.isBlank()) {
+            throw new IllegalArgumentException(
+                    "No se pudo identificar al cliente."
+            );
+        }
+
+        Usuario usuario = usuarioRepository.findByEmail(emailCliente)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "No se encontró la cuenta del cliente."
+                ));
+
+        if (!Boolean.TRUE.equals(usuario.getActivo())) {
+            throw new IllegalArgumentException(
+                    "La cuenta del cliente está desactivada."
+            );
+        }
+
+        return listarPedidosCliente(usuario.getId());
+    }
+ // Listar pedidos con sus productos y pagos para administración.
+    public List<PedidoAdminResponse> listarPedidosAdmin() {
+
+        List<Pedido> pedidos = listarPedidos();
+
+        List<PedidoAdminResponse> respuesta = new ArrayList<>();
+
+        for (Pedido pedido : pedidos) {
+
+            var detalles = detallePedidoRepository.findByPedidoId(
+                    pedido.getId()
+            );
+
+            var pago = pagoRepository.findByPedidoId(
+                    pedido.getId()
+            ).orElse(null);
+
+            respuesta.add(
+                    new PedidoAdminResponse(
+                            pedido,
+                            detalles,
+                            pago
+                    )
+            );
+        }
+
+        return respuesta;
+    }
+
+
+@Transactional
+public Pedido actualizarEstado(Long pedidoId, String nuevoEstado) {
+
+    if (nuevoEstado == null || nuevoEstado.isBlank()) {
+        throw new IllegalArgumentException(
+                "El estado del pedido es obligatorio."
+        );
+    }
+
+    String estado = nuevoEstado.trim().toUpperCase();
+
+    List<String> estadosPermitidos = List.of(
+            "PENDIENTE",
+            "CONFIRMADO",
+            "EN_PREPARACION",
+            "EN_CAMINO",
+            "ENTREGADO",
+            "CANCELADO"
+    );
+
+    if (!estadosPermitidos.contains(estado)) {
+        throw new IllegalArgumentException(
+                "El estado indicado no es válido."
+        );
+    }
+
+    Pedido pedido = pedidoRepository.findById(pedidoId)
+            .orElseThrow(() -> new IllegalArgumentException(
+                    "No se encontró el pedido."
+            ));
+
+    // Verificar que el pedido tenga un pago registrado y verificado.
+    var pago = pagoRepository.findByPedidoId(pedidoId)
+            .orElse(null);
+
+    if (pago == null || !"VERIFICADO".equalsIgnoreCase(pago.getEstado())) {
+        throw new IllegalArgumentException(
+                "No puedes modificar el pedido porque su pago todavía no está verificado."
+        );
+    }
+
+    pedido.setEstado(estado);
+
+    return pedidoRepository.save(pedido);
+}
 
     private void validarTexto(String valor, String campo) {
         if (valor == null || valor.isBlank()) {
